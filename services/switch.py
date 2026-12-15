@@ -17,7 +17,7 @@ print(f"Switch -> launching '{branch}'")
 
 # ---- Select branch and pull latest ----
 subprocess.run(["git", "-C", REPO, "fetch", "origin", branch], check=True)
-subprocess.run(["git", "-C", REPO, "checkout", "-B", branch, "FETCH_HEAD"], check=True)
+subprocess.run(["git", "-C", REPO, "checkout", "-f", "-B", branch, "FETCH_HEAD"], check=True)
 
 # ---- Launch on the selected branch ----
 os.chdir(REPO)

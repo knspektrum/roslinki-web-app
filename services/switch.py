@@ -7,7 +7,7 @@ SWITCH_PIN = 17
 REPO = "/home/admin/roslinki-web-app"
 PROD_BRANCH = "main"
 DEV_BRANCH = "development"
-ENTRYPOINT = "app/main.py"
+ENTRYPOINT = "services/rpi_service.py"
 
 switch = Button(SWITCH_PIN)
 branch = DEV_BRANCH if switch.is_pressed else PROD_BRANCH
@@ -15,8 +15,11 @@ switch.close()
 
 print(f"Switch -> launching '{branch}'")
 
-subprocess.run(["git", "-C", REPO, "fetch", "origin", "{DEV_BRANCH}"], check=False)
-subprocess.run(["git", "-C", REPO, "checkout", branch, "--", "services/rpi_service.py"], check=True)
-subprocess.run(["git", "-C", REPO, "pull", "--ff-only"], check=False)
+# ---- Select branch and pull latest ----
+subprocess.run(["git", "-C", REPO, "fetch", "origin", branch], check=False)
+subprocess.run(["git", "-C", REPO, "checkout", branch], check=True)
+subprocess.run(["git", "-C", REPO, "pull", "--ff-only", "origin", branch], check=False)
 
-#---- Launch main file----
+# ---- Launch on the selected branch ----
+os.chdir(REPO)
+os.execv(sys.executable, [sys.executable, ENTRYPOINT])

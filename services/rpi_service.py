@@ -40,7 +40,7 @@ def get_arduino_connection() -> None | serial.Serial:
             try:
                 arduino = serial.Serial(port, BAUDRATE, timeout=2)
                 time.sleep(2)
-                print(f"[INFO] Connected to Arduino on {port}") #!---- Zmiana na logger ----
+                print(f"[INFO] Connected to Arduino on {port}")
                 return arduino
             
             except Exception:
@@ -61,7 +61,7 @@ def take_photo() -> Path:
                 time.sleep(0.5)
                 
             except Exception as e:
-                print(f"[ERROR] Failed to turn on camera LEDs: {e}") #!---- Zmiana na logger ----
+                print(f"[ERROR] Failed to turn on camera LEDs: {e}")
     
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     tmp_dir = Path(tempfile.gettempdir())

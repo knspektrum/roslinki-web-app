@@ -1,9 +1,6 @@
-import importlib
+
 import pandas as pd
 import streamlit as st
-from app.frontend.components import authorization
-
-authorization = importlib.import_module("frontend.components.authorization")
 
 
 st.set_page_config(
@@ -35,5 +32,4 @@ def main():
     with col2:
         st.button("Daj user'a")
 
-
-authorization.after_login(main, "admin")
+main()

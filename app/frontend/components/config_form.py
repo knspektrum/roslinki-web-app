@@ -3,9 +3,31 @@ from collections.abc import Callable
 import requests
 import streamlit as st
 
-from logic import get_shared
-from logic.chamber.chamber import Field
+from app.logic import get_shared
+from app.logic.chamber.chamber import Field
 from app.frontend.utils import get_logger
+
+
+@st.dialog("🔄 Potwierdzenie restartu")
+def confirm_reboot_dialog(chamber_name: str, config):
+    st.warning(
+        f"Czy na pewno chcesz zrestartować **{chamber_name}** (`{config.raspberry.url}`)?\n\n"
+        "Malina uruchomi się ponownie – komora będzie niedostępna przez ok. 30–45 sekund."
+    )
+    d_col1, d_col2 = st.columns(2)
+    with d_col1:
+        if st.button("Anuluj", key=f"cancel_reboot_{chamber_name}", width="stretch"):
+            st.rerun()
+    with d_col2:
+        if st.button("⚠️ Tak, restartuj", key=f"confirm_reboot_{chamber_name}", width="stretch"):
+            if config.reboot_chamber():
+                st.toast(f"🔄 Wysłano polecenie restartu do {chamber_name}!")
+            else:
+                st.toast(
+                    f"❌ Nie udało się zrestartować {chamber_name} "
+                    "(sprawdź połączenie z RPi oraz endpoint /reboot)."
+                )
+            st.rerun()
 
 
 def callback_generator(chamber: str, reader: list[Field]) -> Callable:
@@ -73,3 +95,11 @@ def config_form(chamber: str):
         
         if submitted:
             st.success("Settings saved and sent to device successfully!", icon="✅")
+
+    st.divider()
+    if st.button(
+        f"🔄 Reboot {chamber}",
+        key=f"btn_reboot_{chamber}",
+        width="stretch",
+    ):
+        confirm_reboot_dialog(chamber, config)

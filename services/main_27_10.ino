@@ -28,6 +28,12 @@ void Bump(char command){
   }
 }
 
+void Magenta_Status(char command){
+  if(command == 'M'){
+      Serial.println(digitalRead(pinLight) == HIGH);
+  }
+}
+
 void Set_ExtraVent(char command){
   if(command == 'V'){
     if(digitalRead(pinExtraVent) == HIGH){
@@ -122,6 +128,7 @@ void loop() {
     Set_pipe(command);
     Set_light(command);
     Set_ExtraVent(command);
+    Magenta_Status(command);
     
     if (!lightOn && command == 'C') {
       Wake_up_camera(command);

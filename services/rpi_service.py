@@ -86,14 +86,15 @@ def take_photo() -> Path:
 def magenta_pin_status():
     dev = get_arduino_connection()
     if dev is None:
-        return jsonify({"error": "Arduino not connected"}), 503
+        return jsonify({"error": "Arduino not connected"}) ,503
     dev.reset_input_buffer()
     dev.write(b"M")
     raw = dev.readline().decode("utf-8", errors= "ignore").strip()
     status = raw in ("1", "True")
     return jsonify({
-        "pin_status": status
+        "pin_status" : status
     }), 200
+
 
 @app.route("/health", methods=["GET"])
 def health():

@@ -57,6 +57,12 @@ class ChamberConfig:
         self.last_light_intensity: float | None = None
         self.last_sensor_reading_time: datetime | None = None
 
+        self.last_magenta_pin_status: bool = True
+
+        self.manual_magenta_override: bool | None = None
+        self.white_light_turned_on_at: datetime | None = None
+        self._was_magenta_on_before_white: bool = False
+
 
     def reader(self) -> list[Field]:
         return [
@@ -82,6 +88,7 @@ class ChamberConfig:
         sensor_delay: int | None = None,
         camera_frequency: int | None = None,
         rpi_address: str | None = None,
+
     ) -> None:
         
         if light_start_hour is not None: self.light_start_hour = light_start_hour
@@ -122,6 +129,60 @@ class ChamberConfig:
         with SESSION() as session:
             session.add(config)
             session.commit()
+        self.manual_magenta_override = None
+
+    def toggle_magenta_light(self, current_magenta_state: bool | None = None) -> bool:
+        """Ręczne włączenie/wyłączenie światła magenta z Dashboardu."""
+        with self.lock:
+            currently_on = self.is_light_on if current_magenta_state is None else current_magenta_state
+            target_state = not currently_on
+            white_was_on = self.is_camera_light_on
+
+        if white_was_on:
+            self.raspberry.set_white_light(False)
+
+        ok = self.raspberry.set_magenta_light(target_state)
+        if ok:
+            with self.lock:
+                if white_was_on:
+                    self.is_camera_light_on = False
+                    self.white_light_turned_on_at = None
+                self.is_light_on = target_state
+                self.last_magenta_pin_status = not target_state
+                self.manual_magenta_override = target_state
+        return ok
+
+    def toggle_white_light(self, current_magenta_state: bool | None = None) -> bool:
+        """Ręczne włączenie/wyłączenie białego światła z Dashboardu."""
+        with self.lock:
+            target_state = not self.is_camera_light_on
+            magenta_now = self.is_light_on if current_magenta_state is None else current_magenta_state
+
+        ok = self.raspberry.set_white_light(target_state)
+        if ok:
+            with self.lock:
+                self.is_camera_light_on = target_state
+                if target_state:
+                    self.white_light_turned_on_at = datetime.now()
+                    self._was_magenta_on_before_white = magenta_now
+                    self.is_light_on = False
+                    self.last_magenta_pin_status = True
+                else:
+                    self.white_light_turned_on_at = None
+                    self.is_light_on = self._was_magenta_on_before_white
+                    self.last_magenta_pin_status = not self._was_magenta_on_before_white
+        return ok
+    def reboot_chamber(self) -> bool:
+        """Restartuje Malinę przypisaną do komory i resetuje chwilowe flagi stanu."""
+        ok = self.raspberry.reboot()
+        if ok:
+            with self.lock:
+                self.is_light_on = False
+                self.is_camera_light_on = False
+                self.white_light_turned_on_at = None
+                self.last_magenta_pin_status = True
+                self.manual_magenta_override = None
+        return ok
 
     @classmethod
     def from_config_params(cls, parameters: ChamberParameters) -> "ChamberConfig":
@@ -209,32 +270,83 @@ class Chamber:
         return current_mins >= start_mins or current_mins < end_mins
 
     def manage_light_by_lux(self, current_time: datetime, max_lux_threshold: float = 500.0) -> None:
-        """
-        Steruje światłem magenta (doświetlaniem roślin) na podstawie harmonogramu i natężenia światła:
-        - Włącza światło tylko wtedy, gdy trwa dzień wg harmonogramu ORAZ natężenie światła jest poniżej progu (500 lx).
-        - Wyłącza światło, gdy minął czas świecenia wg harmonogramu LUB natężenie światła wynosi >= 500 lx.
-        """
+# Steruje światłem magenta (doświetlaniem roślin) na podstawie harmonogramu i natężenia światła:
+#Włącza światło tylko wtedy, gdy trwa dzień wg harmonogramu ORAZ natężenie światła jest poniżej progu (500 lx).
+    #Wyłącza światło, gdy minął czas świecenia wg harmonogramu LUB natężenie światła wynosi >= 500 lx.
+        with self.config:
+            if self.config.is_camera_light_on:
+                # W Arduino komenda 'C' sama gasi białe LED-y po 60 sekundach (Zegar 2)
+                if (
+                    self.config.white_light_turned_on_at is not None
+                    and (datetime.now() - self.config.white_light_turned_on_at).total_seconds() >= 60
+                ):
+                    self.config.is_camera_light_on = False
+                    self.config.white_light_turned_on_at = None
+                    self.config.is_light_on = self.config._was_magenta_on_before_white
+                    self.is_light_on = self.config.is_light_on
+                else:
+                    return  # Nie przełączamy magenty automatycznie, gdy świeci białe światło
+            manual_override = self.config.manual_magenta_override
+
         schedule_active = self.is_within_light_schedule(current_time)
-        current_lux = self.config.last_light_intensity
+        current_lux = self.config.last_light_intensity if self.config.last_light_intensity is not None else 0
+        lux_status = False if (current_lux - max_lux_threshold) <= 0 else True
 
-        should_be_on = False
-        if schedule_active:
-            # Jeśli brak jeszcze odczytu z czujnika (None), domyślnie włączamy wg harmonogramu
-            if current_lux is None or current_lux < max_lux_threshold:
-                should_be_on = True
+        should_be_on = schedule_active
+
+        url = self.config.raspberry.url
+        if not url.startswith("http"):
+            url = f"http://{url}"
+        magenta_status: bool | None = None
+        try:
+            res = requests.get(f"{url}/magenta_pin", timeout=5)
+            if res.status_code == 200:
+                magenta_status = res.json().get("pin_status")
+                self.logger.debug(f"Wysłało M {magenta_status}")
             else:
-                self.logger.debug(
-                    f"Harmonogram aktywny, ale światło ({current_lux:.1f} lx) >= {max_lux_threshold} lx. Wyłączam doświetlanie."
-                )
+                self.logger.debug(f"NIEWysłało M {magenta_status}")
+        except Exception as e:
+            self.logger.error(f"Błąd wysyłania komendy 'M' do RPi: {e}")
 
-        if should_be_on and not self.is_light_on:
+        # W Arduino: pin_status == True oznacza HIGH (zgaszone), False oznacza LOW (zapalone)
+        if magenta_status is not None:
+            physically_on = not magenta_status
+            self.is_light_on = physically_on
+            with self.config:
+                self.config.last_magenta_pin_status = magenta_status
+                self.config.is_light_on = physically_on
+
+        # --- Obsługa ręcznego przycisku z Dashboardu ---
+        auto_target = should_be_on and not lux_status
+        if manual_override is not None:
+            if manual_override == auto_target:
+                with self.config:
+                    self.config.manual_magenta_override = None
+            else:
+                if manual_override and (not self.is_light_on or magenta_status is True):
+                    res = self._send_to_rpi("L")
+                    if res and res.get("status") == "ok":
+                        self.is_light_on = True
+                        with self.config:
+                            self.config.is_light_on = True
+                            self.config.last_magenta_pin_status = False
+                elif not manual_override and (self.is_light_on or magenta_status is False):
+                    res = self._send_to_rpi("D")
+                    if res and res.get("status") == "ok":
+                        self.is_light_on = False
+                        with self.config:
+                            self.config.is_light_on = False
+                            self.config.last_magenta_pin_status = True
+                return
+
+        if should_be_on and (not self.is_light_on or magenta_status) and not lux_status:
             self.logger.info(f"Harmonogram/Lux: Włączam światło magenta (lux: {current_lux})")
             res = self._send_to_rpi("L")
             if res and res.get("status") == "ok":
                 self.is_light_on = True
                 self.config.is_light_on = True
-
-        elif not should_be_on and self.is_light_on:
+        # bylo  or lux_status   vvvvvv
+        elif (not should_be_on and lux_status) and (self.is_light_on or magenta_status is False):
             self.logger.info(f"Harmonogram/Lux: Wyłączam światło magenta (lux: {current_lux}, harmonogram: {schedule_active})")
             res = self._send_to_rpi("D")
             if res and res.get("status") == "ok":

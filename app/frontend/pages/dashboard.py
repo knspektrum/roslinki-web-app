@@ -44,6 +44,9 @@ def get_latest_sensor_data(chamber_name: str, config):
 
 
 #---- Per Chamber ----
+
+
+
 @st.fragment(run_every=10)
 def chamber_status():
     configs = get_shared()
@@ -58,6 +61,8 @@ def chamber_status():
                 is_online = False
                 if health_data is None:
                     #---- 🔴 Nie działa ----
+                    config.is_light_on = False
+                    config.last_magenta_pin_status = False
                     st.error(
                         f"🔴 **Offline**\n\nCannot reach `{config.raspberry.url}`",
                         icon="🚨",
@@ -118,6 +123,16 @@ def chamber_status():
                     else:
                         st.markdown("**🟣 Magenta (Grow):** :gray[**○ OFF**]")
 
+                    magenta_label = "Wyłącz Magenta" if is_magenta_on else "Włącz Magenta"
+                    st.button(
+                        magenta_label,
+                        key=f"btn_magenta_{chamber_name}",
+                        disabled=not is_online,
+                        width="stretch",
+                        on_click=config.toggle_magenta_light,
+                        args=(is_magenta_on,),
+                    )
+
                 with l_col2:
                     if not is_online:
                         st.markdown("**⚪ White (Camera):** :gray[Offline]")
@@ -125,6 +140,16 @@ def chamber_status():
                         st.markdown("**⚪ White (Camera):** :green[**● ON**]")
                     else:
                         st.markdown("**⚪ White (Camera):** :gray[**○ OFF**]")
+
+                    white_label = "Wyłącz Białe" if is_white_on else "Włącz Białe"
+                    st.button(
+                        white_label,
+                        key=f"btn_white_{chamber_name}",
+                        disabled=not is_online,
+                        width="stretch",
+                        on_click=config.toggle_white_light,
+                        args=(is_magenta_on,),
+                    )
 
 chamber_status()
 

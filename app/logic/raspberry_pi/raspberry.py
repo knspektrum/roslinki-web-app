@@ -51,14 +51,14 @@ class RaspberryController:
 
     def health_check(self) -> bool:
         try:
-            r = requests.get(f"http://{self.url}/health", timeout=10)
+            r = requests.get(f"http://{self.url}/health", timeout=5)
             return r.status_code == 200
         except Exception:
             return False
     
     def check_version(self) -> dict | None:
         try:
-            res = requests.get(f"http://{self.url}/health", timeout=15)
+            res = requests.get(f"http://{self.url}/health", timeout=5)
             if res.status_code == 200:
                 return res.json()
             
@@ -66,6 +66,52 @@ class RaspberryController:
             pass
         return None
 
+    def check_magenta_pin_status(self) -> bool | None:
+        try:
+            res = requests.get(f"http://{self.url}/magenta_pin", timeout=5)
+            if res.status_code == 200:
+                return res.json().get("pin_status")
+            
+        except Exception:
+            pass
+        return None
+
+    def send_arduino_command(self, cmd: str) -> bool:
+        base_url = self.url if self.url.startswith("http") else f"http://{self.url}"
+        try:
+            res = requests.post(
+                f"{base_url}/arduino",
+                json={"cmd": cmd},
+                timeout=5,
+            )
+            if res.status_code == 200 and res.json().get("status") == "ok":
+                self.logger.info(f"Wysłano komendę '{cmd}' do RPi")
+                return True
+            self.logger.error(f"Błąd komendy '{cmd}' na RPi: {res.text}")
+        except Exception as e:
+            self.logger.error(f"Nie udało się wysłać komendy '{cmd}' do RPi: {e}")
+        return False
+
+    def set_magenta_light(self, turn_on: bool) -> bool:
+        """Włącza ('L') lub wyłącza ('D') światło magenta."""
+        return self.send_arduino_command("L" if turn_on else "D")
+
+    def set_white_light(self, turn_on: bool) -> bool:
+        """Włącza ('C') lub wyłącza ('X') białe światło (LED-y kamery)."""
+        return self.send_arduino_command("C" if turn_on else "X")
+
+    def reboot(self) -> bool:
+        """Wysyła żądanie restartu systemu (sudo reboot) do Maliny."""
+        base_url = self.url if self.url.startswith("http") else f"http://{self.url}"
+        try:
+            res = requests.post(f"{base_url}/reboot", timeout=5)
+            if res.status_code == 200 and res.json().get("status") == "ok":
+                self.logger.info("Wysłano polecenie REBOOT do Maliny")
+                return True
+            self.logger.error(f"Błąd rebootu Maliny: {res.text}")
+        except Exception as e:
+            self.logger.error(f"Nie udało się wysłać polecenia reboot do RPi: {e}")
+        return False
 
 #---- Do testowania ----
 if __name__ == "__main__":
